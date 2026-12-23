@@ -32,9 +32,11 @@
     y: H / 2,
     vx: 0,
     vy: 0,
-    radius: 16,
-    speed: 310,
+    radius: 17,
+    speed: 320,
+    accel: 1500,
     angle: -Math.PI / 2,
+    thrust: 0,
     invulnTimer: 0,
   };
 
@@ -246,30 +248,62 @@
       const len = Math.hypot(moveX, moveY);
       moveX /= len;
       moveY /= len;
-      player.vx = moveX * player.speed;
-      player.vy = moveY * player.speed;
-      player.angle = Math.atan2(moveY, moveX);
 
-      // Subtle thruster particle
-      if (Math.random() < 0.65) {
+      player.vx += moveX * player.accel * dt;
+      player.vy += moveY * player.accel * dt;
+
+      const currentSpeed = Math.hypot(player.vx, player.vy);
+      if (currentSpeed > player.speed) {
+        player.vx = (player.vx / currentSpeed) * player.speed;
+        player.vy = (player.vy / currentSpeed) * player.speed;
+      }
+
+      // Smoothly rotate toward movement direction
+      const targetAngle = Math.atan2(moveY, moveX);
+      let diff = targetAngle - player.angle;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      player.angle += diff * Math.min(1, dt * 14);
+      player.thrust = Math.min(1, player.thrust + dt * 8);
+
+      // Glowing thruster particles
+      if (Math.random() < 0.85) {
         particles.push({
-          x: player.x - Math.cos(player.angle) * 14,
-          y: player.y - Math.sin(player.angle) * 14,
-          vx: -Math.cos(player.angle) * 60 + (Math.random() - 0.5) * 25,
-          vy: -Math.sin(player.angle) * 60 + (Math.random() - 0.5) * 25,
-          life: 0.25,
-          maxLife: 0.25,
-          size: 2.2,
-          color: "#4cc9f0",
+          x: player.x - Math.cos(player.angle) * 16,
+          y: player.y - Math.sin(player.angle) * 16,
+          vx: -Math.cos(player.angle) * (85 + Math.random() * 45) + (Math.random() - 0.5) * 30,
+          vy: -Math.sin(player.angle) * (85 + Math.random() * 45) + (Math.random() - 0.5) * 30,
+          life: 0.28,
+          maxLife: 0.28,
+          size: 2.5 + Math.random() * 1.5,
+          color: Math.random() < 0.5 ? "#4cc9f0" : "#72efdd",
         });
       }
     } else {
-      player.vx *= 0.88;
-      player.vy *= 0.88;
+      const damping = Math.exp(-5.5 * dt);
+      player.vx *= damping;
+      player.vy *= damping;
+      player.thrust = Math.max(0, player.thrust - dt * 6);
     }
 
-    player.x = Math.max(player.radius, Math.min(W - player.radius, player.x + player.vx * dt));
-    player.y = Math.max(player.radius, Math.min(H - player.radius, player.y + player.vy * dt));
+    player.x += player.vx * dt;
+    player.y += player.vy * dt;
+
+    if (player.x < player.radius) {
+      player.x = player.radius;
+      player.vx = 0;
+    } else if (player.x > W - player.radius) {
+      player.x = W - player.radius;
+      player.vx = 0;
+    }
+
+    if (player.y < player.radius) {
+      player.y = player.radius;
+      player.vy = 0;
+    } else if (player.y > H - player.radius) {
+      player.y = H - player.radius;
+      player.vy = 0;
+    }
 
     if (player.invulnTimer > 0) {
       player.invulnTimer = Math.max(0, player.invulnTimer - dt);
@@ -445,26 +479,69 @@
       return;
     }
 
+    const now = performance.now() * 0.001;
+    const flicker = 0.85 + 0.3 * Math.sin(now * 42);
+    const flameLen = (10 + player.thrust * 16) * flicker;
+
     ctx.save();
     ctx.translate(player.x, player.y);
     ctx.rotate(player.angle);
 
-    // Ship hull
+    // Glowing engine exhaust flame
+    ctx.save();
+    ctx.shadowColor = "#4cc9f0";
+    ctx.shadowBlur = 16;
+
     ctx.beginPath();
-    ctx.moveTo(18, 0);
-    ctx.lineTo(-14, -12);
-    ctx.lineTo(-8, 0);
-    ctx.lineTo(-14, 12);
+    ctx.moveTo(-10, -5.5);
+    ctx.lineTo(-10 - flameLen, 0);
+    ctx.lineTo(-10, 5.5);
+    ctx.closePath();
+    ctx.fillStyle = "rgba(76, 201, 240, 0.88)";
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(-10, -2.8);
+    ctx.lineTo(-10 - flameLen * 0.6, 0);
+    ctx.lineTo(-10, 2.8);
+    ctx.closePath();
+    ctx.fillStyle = "#ffffff";
+    ctx.fill();
+    ctx.restore();
+
+    // Swept wings
+    ctx.beginPath();
+    ctx.moveTo(6, 0);
+    ctx.lineTo(-13, -15);
+    ctx.lineTo(-10, -4);
+    ctx.lineTo(-10, 4);
+    ctx.lineTo(-13, 15);
+    ctx.closePath();
+    ctx.fillStyle = "#1d3557";
+    ctx.strokeStyle = "#4cc9f0";
+    ctx.lineWidth = 1.6;
+    ctx.fill();
+    ctx.stroke();
+
+    // Main hull
+    ctx.beginPath();
+    ctx.moveTo(20, 0);
+    ctx.lineTo(-11, -9);
+    ctx.lineTo(-7, 0);
+    ctx.lineTo(-11, 9);
     ctx.closePath();
 
-    ctx.fillStyle = "#4cc9f0";
+    const hullGrad = ctx.createLinearGradient(-11, 0, 20, 0);
+    hullGrad.addColorStop(0, "#3a86ff");
+    hullGrad.addColorStop(1, "#72efdd");
+    ctx.fillStyle = hullGrad;
     ctx.shadowColor = "#4cc9f0";
     ctx.shadowBlur = 14;
     ctx.fill();
 
-    // Cockpit
+    // Cockpit canopy
     ctx.beginPath();
-    ctx.arc(3, 0, 4.5, 0, Math.PI * 2);
+    ctx.ellipse(4, 0, 5.5, 3.2, 0, 0, Math.PI * 2);
     ctx.fillStyle = "#edf2f4";
     ctx.fill();
 
