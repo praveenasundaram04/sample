@@ -38,13 +38,54 @@
     invulnTimer: 0,
   };
 
-  const bgStars = Array.from({ length: 110 }, () => ({
+  const bgStars = Array.from({ length: 130 }, () => {
+    const isBright = Math.random() < 0.16;
+    const tints = ["#e2efff", "#bfe6ff", "#ffe7b3", "#ffd6f0"];
+    return {
+      x: Math.random() * W,
+      y: Math.random() * H,
+      r: isBright ? Math.random() * 1.4 + 1.2 : Math.random() * 1.2 + 0.35,
+      speed: isBright ? Math.random() * 18 + 14 : Math.random() * 14 + 5,
+      alpha: isBright ? Math.random() * 0.35 + 0.55 : Math.random() * 0.5 + 0.2,
+      twinkleOffset: Math.random() * Math.PI * 2,
+      bright: isBright,
+      color: tints[Math.floor(Math.random() * tints.length)],
+    };
+  });
+
+  const nebulae = [
+    { x: W * 0.22, y: H * 0.28, r: 220, color: "rgba(76, 201, 240, 0.11)" },
+    { x: W * 0.78, y: H * 0.68, r: 250, color: "rgba(247, 37, 133, 0.10)" },
+    { x: W * 0.55, y: H * 0.22, r: 190, color: "rgba(114, 9, 183, 0.10)" },
+  ];
+
+  const planets = [
+    {
+      x: W * 0.82,
+      y: H * 0.24,
+      r: 36,
+      baseColor: "#2b3a67",
+      highlightColor: "#5c7cfa",
+      hasRing: true,
+      ringColor: "rgba(114, 239, 221, 0.24)",
+    },
+    {
+      x: W * 0.14,
+      y: H * 0.78,
+      r: 22,
+      baseColor: "#3d2c54",
+      highlightColor: "#b5179e",
+      hasRing: false,
+    },
+  ];
+
+  const spaceDust = Array.from({ length: 28 }, () => ({
     x: Math.random() * W,
     y: Math.random() * H,
-    r: Math.random() * 1.6 + 0.4,
-    speed: Math.random() * 22 + 8,
-    alpha: Math.random() * 0.6 + 0.25,
-    twinkleOffset: Math.random() * Math.PI * 2,
+    vx: (Math.random() - 0.5) * 18,
+    vy: Math.random() * 24 + 10,
+    size: Math.random() * 1.6 + 0.6,
+    alpha: Math.random() * 0.35 + 0.15,
   }));
 
   let stars = [];
@@ -179,6 +220,14 @@
       }
     }
 
+    for (const d of spaceDust) {
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+      if (d.y > H + 4) d.y = -4;
+      if (d.x < -4) d.x = W + 4;
+      if (d.x > W + 4) d.x = -4;
+    }
+
     if (state.mode !== "playing") {
       return;
     }
@@ -295,16 +344,77 @@
 
   function drawBackground() {
     const grad = ctx.createLinearGradient(0, 0, 0, H);
-    grad.addColorStop(0, "#050918");
-    grad.addColorStop(1, "#090f24");
+    grad.addColorStop(0, "#030612");
+    grad.addColorStop(0.55, "#060b1e");
+    grad.addColorStop(1, "#0a0f29");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, W, H);
 
+    // Nebula clouds
+    for (const n of nebulae) {
+      const nebGrad = ctx.createRadialGradient(n.x, n.y, 10, n.x, n.y, n.r);
+      nebGrad.addColorStop(0, n.color);
+      nebGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = nebGrad;
+      ctx.beginPath();
+      ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Distant planets
+    for (const p of planets) {
+      ctx.save();
+      const planetGrad = ctx.createRadialGradient(
+        p.x - p.r * 0.35,
+        p.y - p.r * 0.35,
+        p.r * 0.15,
+        p.x,
+        p.y,
+        p.r
+      );
+      planetGrad.addColorStop(0, p.highlightColor);
+      planetGrad.addColorStop(0.65, p.baseColor);
+      planetGrad.addColorStop(1, "rgba(5, 8, 20, 0.95)");
+
+      ctx.fillStyle = planetGrad;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (p.hasRing) {
+        ctx.translate(p.x, p.y);
+        ctx.rotate(-0.32);
+        ctx.strokeStyle = p.ringColor;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, p.r * 1.75, p.r * 0.42, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Glowing & twinkling stars
+    const now = performance.now() * 0.001;
     for (const s of bgStars) {
-      const twinkle = 0.7 + 0.3 * Math.sin(state.elapsed * 2 + s.twinkleOffset);
-      ctx.fillStyle = `rgba(220, 235, 255, ${s.alpha * twinkle})`;
+      const twinkle = 0.7 + 0.3 * Math.sin(now * 2 + s.twinkleOffset);
+      ctx.save();
+      ctx.globalAlpha = s.alpha * twinkle;
+      ctx.fillStyle = s.color;
+      if (s.bright) {
+        ctx.shadowColor = s.color;
+        ctx.shadowBlur = 8;
+      }
       ctx.beginPath();
       ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Small moving space-dust particles
+    for (const d of spaceDust) {
+      ctx.fillStyle = `rgba(180, 225, 255, ${d.alpha})`;
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, d.size, 0, Math.PI * 2);
       ctx.fill();
     }
   }
